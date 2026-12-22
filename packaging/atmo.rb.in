@@ -1,0 +1,35 @@
+class Atmo < Formula
+  desc "Command-line tools and local MCP server for the Atmosphere"
+  homepage "https://github.com/flo-bit/atmo-cli"
+  version "@VERSION@"
+  license "MIT"
+
+  on_macos do
+    if Hardware::CPU.arm?
+      url "https://github.com/flo-bit/atmo-cli/releases/download/v#{version}/atmo-darwin-arm64.tar.gz"
+      sha256 "@darwin-arm64@"
+    else
+      url "https://github.com/flo-bit/atmo-cli/releases/download/v#{version}/atmo-darwin-x64.tar.gz"
+      sha256 "@darwin-x64@"
+    end
+  end
+
+  on_linux do
+    if Hardware::CPU.arm?
+      url "https://github.com/flo-bit/atmo-cli/releases/download/v#{version}/atmo-linux-arm64.tar.gz"
+      sha256 "@linux-arm64@"
+    else
+      url "https://github.com/flo-bit/atmo-cli/releases/download/v#{version}/atmo-linux-x64.tar.gz"
+      sha256 "@linux-x64@"
+    end
+    depends_on "libsecret"
+  end
+
+  def install
+    bin.install "atmo"
+  end
+
+  test do
+    assert_equal version.to_s, shell_output("#{bin}/atmo --version").strip
+  end
+end
