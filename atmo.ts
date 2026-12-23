@@ -58,10 +58,11 @@ export async function serve(options: { run: Run; destructive?: boolean }) {
 }
 
 async function readInput(file: string | undefined, mib: number) {
-  const chunks: Buffer[] = []
+  const chunks: Uint8Array[] = []
   let length = 0
   try {
-    for await (const chunk of file === undefined ? process.stdin : createReadStream(file)) {
+    // Bun 1.3.14 on Linux can report an empty process.stdin for redirected files.
+    for await (const chunk of file === undefined ? Bun.stdin.stream() : createReadStream(file)) {
       if ((length += chunk.length) > mib * 1024 ** 2) throw new Failure(`Input exceeds ${mib} MiB.`)
       chunks.push(chunk)
     }
