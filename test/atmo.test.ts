@@ -118,7 +118,7 @@ test('grants for one space fold into one scope only when that grants nothing ext
 test('CLI and tools share record, proxy, GET and JSON POST operations', async () => {
   const w = world()
   await login(w.ctx, 'alice.test')
-  const cli = (...args: string[]) => { const { tool, args: input } = command(args); return execute(w.ctx, tool, input, { direct: true }) }
+  const cli = async (...args: string[]) => { const { tool, args: input } = await command(args); return execute(w.ctx, tool, input, { direct: true }) }
   expect(await scopes('create_record', { collection, record: {} })).toEqual([create])
   await cli('create', collection, '{"text":"hello"}')
   expect(w.seen.at(-1)!.body).toEqual({ repo: alice, collection, record: { $type: collection, text: 'hello' } })

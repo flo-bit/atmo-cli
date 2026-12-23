@@ -15,6 +15,15 @@ atmo call space_create_record '{"space":"at:space/…","collection":"app.example
 atmo call space_create_record '{"space":"at:space/…","collection":"app.example.post","record":{"text":"hi"},"asGroup":"riders.groups.example"}'
 ```
 
+Anywhere the CLI takes JSON, pass inline JSON, `@FILE` or `-` for stdin (UTF-8, up to 8 MiB per argument). Use stdin only once. `atmo upload FILE` runs `upload_blob` directly (5 MiB max); MIME type comes from the extension or defaults to `application/octet-stream`. Override it with `--mime TYPE`, especially for stdin.
+
+```sh
+atmo call apply_writes @batch.json
+printf '{}' | atmo call tid -
+atmo upload photo.jpg
+atmo upload - --mime image/png < image.png
+```
+
 The original shortcuts still work: `atmo create COLLECTION JSON`, `atmo query NSID [JSON] [--proxy DID#service]`, `atmo procedure NSID [JSON] [--proxy DID#service]`.
 
 | Area | Tools |

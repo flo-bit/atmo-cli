@@ -12,7 +12,7 @@ For macOS and Linux releases (arm64 or x64) in the [Homebrew tap](https://github
 brew install flo-bit/tap/atmo
 ```
 
-Alternatively, unpack the matching [release archive](https://github.com/flo-bit/atmo-cli/releases) and put `atmo` on your PATH, or [build from source](docs/release.md). Sign-in needs a local browser and an unlocked OS keychain.
+Alternatively, unpack the matching [release archive](https://github.com/flo-bit/atmo-cli/releases) and put `atmo` on your PATH, or [build from source](docs/release.md). Sign-in needs a local browser and an unlocked OS keychain. On Linux install your distribution's libsecret (`libsecret-1-0` on Debian/Ubuntu, `libsecret` on Fedora) and run a Secret Service on the session bus. [Platform and installation checks](docs/development.md#installed-login-check).
 
 ```sh
 atmo --version

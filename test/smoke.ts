@@ -20,6 +20,12 @@ try {
   assert.equal(JSON.parse(run('tools', 'tid')).name, 'tid')
   assert.match(JSON.parse(run('call', 'tid')).tid, /^[a-z2-7]{13}$/)
 
+  await Bun.write(`${dir}/args.json`, '{}')
+  assert.match(JSON.parse(run('call', 'tid', '@args.json')).tid, /^[a-z2-7]{13}$/)
+  const stdin = Bun.spawnSync([binary, 'call', 'tid', '-'], { cwd: dir, env, stdin: Buffer.from('{}'), timeout: 10_000 })
+  assert.equal(stdin.exitCode, 0, stdin.stderr.toString())
+  assert.match(JSON.parse(stdin.stdout.toString()).tid, /^[a-z2-7]{13}$/)
+
   // Use the same CLI and transport with an in-memory account, not the native credential store.
   const command = `${dir}/mock-atmo`
   const build = Bun.spawnSync([process.execPath, 'build', '--compile', '--no-compile-autoload-dotenv', '--no-compile-autoload-bunfig', 'test/mcp-fixture.ts', '--outfile', command])

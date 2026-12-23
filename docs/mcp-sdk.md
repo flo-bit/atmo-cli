@@ -4,7 +4,7 @@
 
 Log in yourself first. Configure a trusted local client with the absolute path from `command -v atmo` (or `dist/atmo` in a source build).
 
-**Migrating from `atp.ts`?** Replace `bun /path/to/atp.ts mcp` with `atmo mcp`, keep any `--as` selection and restart the client. Existing accounts and permissions stay in the same keychain.
+**Migrating from `atp.ts`?** Replace `bun /path/to/atp.ts mcp` with `atmo mcp`, keep any `--as` selection and restart the client. The same keychain items are used, but macOS may prompt for access by the new executable.
 
 ```json
 {
@@ -23,7 +23,7 @@ Log in yourself first. Configure a trusted local client with the absolute path f
 
 ## SDK
 
-Use Bun and the source checkout for the SDK. `@atmo-dev/cli` is the private package name, not a published npm install. The executable does not include an importable SDK.
+Use Bun and the source checkout for the SDK. `@atmo-dev/cli` is the private package name, not a published npm install. The executable does not include an importable SDK. SDK instances in one process queue operations one at a time, including calls submitted with `Promise.all`. Each page or batch is a separate operation. Other processes can still report a busy keychain lock after two seconds.
 
 ```ts
 import { createAtmo, describe } from './sdk'

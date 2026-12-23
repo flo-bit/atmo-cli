@@ -27,6 +27,15 @@ export interface AtmoOptions {
 type Call = { signal?: AbortSignal }
 type Page = { cursor?: string }
 
+// All SDK instances share the same keychain. Queue individual operations, never a whole
+// iterator or batch that calls back into the queue. A rejection must not poison later calls.
+let tail = Promise.resolve()
+function serial<T>(work: () => Promise<T>) {
+  const task = tail.then(work)
+  tail = task.then(() => {}, () => {})
+  return task
+}
+
 /** `internal` is for tests: it replaces the keychain, network and browser. */
 export function createAtmo(options: AtmoOptions = {}, internal: Partial<Ctx> = {}) {
   const base = context({ ...internal, destructive: options.destructive === true })
@@ -36,13 +45,14 @@ export function createAtmo(options: AtmoOptions = {}, internal: Partial<Ctx> = {
   let pinned: Promise<{ did: Did; ctx: Ctx }> | undefined
   // A named account may still have to sign in (when interactive). The default must already be signed in.
   const who = () => pinned ??= identity(base, options.as, options.as === undefined || !interactive).then(did => ({ did, ctx: { ...base, pinned: [did] } }), e => { pinned = undefined; throw e })
-  const run = async (tool: string, args: unknown, signal?: AbortSignal) => {
+  const run = (tool: string, args: unknown, signal?: AbortSignal) => serial(async () => {
+    signal?.throwIfAborted()
     const found = await who().catch((e: unknown) => e)
     // With no account, only tools that use none can run: an empty pin refuses every identity.
     if (!(typeof found === 'object' && found !== null && 'did' in found)) return execute({ ...base, pinned: [] }, tool, args, { direct: true, signal }).catch(e => { throw e instanceof Failure && /^Run atmo login/.test(e.message) ? found : e })
     const { did, ctx } = found as { did: Did; ctx: Ctx }
     return execute(ctx, tool, args, { as: did, direct: true, interactive, signal })
-  }
+  })
 
   /** Runs one tool. Missing permissions open browser consent once, for everything the call needs. */
   const call = <K extends ToolName>(tool: K, args: ToolArgs<K>, opts: Call = {}): Promise<any> => run(tool, args, opts.signal)
@@ -54,14 +64,15 @@ export function createAtmo(options: AtmoOptions = {}, internal: Partial<Ctx> = {
       [K in ToolName]: (args: ToolArgs<K>, opts?: Call) => Promise<any>
     },
     /** The DID every call acts as. */
-    did: async () => (await who()).did,
+    did: () => serial(async () => (await who()).did),
     /** The exact permissions a call needs, without running it. */
-    async scopes<K extends ToolName>(tool: K, args: ToolArgs<K>) {
+    scopes: <K extends ToolName>(tool: K, args: ToolArgs<K>) => serial(async () => {
       const { did, ctx } = await who()
       return needs(ctx, tool, args, did)
-    },
+    }),
     /** Approves, in one consent per account, everything these calls need. Run it before a batch. */
-    async authorize(calls: { [K in ToolName]: [tool: K, args: ToolArgs<K>] }[ToolName][], opts: Call = {}) {
+    authorize: (calls: { [K in ToolName]: [tool: K, args: ToolArgs<K>] }[ToolName][], opts: Call = {}) => serial(async () => {
+      opts.signal?.throwIfAborted()
       const { did, ctx } = await who()
       const needed = new Map<Did | undefined, string[]>()
       for (const [tool, args] of calls) {
@@ -69,7 +80,7 @@ export function createAtmo(options: AtmoOptions = {}, internal: Partial<Ctx> = {
         needed.set(as, [...(needed.get(as) ?? []), ...scopes])
       }
       for (const [group, scopes] of needed) await withSession(ctx, { as: did, interactive, signal: opts.signal, scopes, group }, async () => {})
-    },
+    }),
     /** Every page of a paginated tool, one item at a time. */
     async *paginate<K extends ToolName>(tool: K, args: ToolArgs<K> & Page, opts: Call & { max?: number } = {}): AsyncGenerator<any> {
       let cursor = args.cursor, seen = 0
@@ -126,23 +137,23 @@ export function createAtmo(options: AtmoOptions = {}, internal: Partial<Ctx> = {
      */
     client(target: { proxy?: `${Did}#${string}`; scopes?: string[]; signal?: AbortSignal } = {}) {
       if (target.proxy !== undefined && (!/^did:(web|plc):[^#]+#[\w.-]+$/.test(target.proxy) || /#atproto_pds$/i.test(target.proxy))) throw new Failure('Invalid proxy service.')
-      const handler: FetchHandler = async (pathname, init) => {
+      const handler: FetchHandler = (pathname, init) => serial(async () => {
         const method = /^\/xrpc\/([^?]+)/.exec(pathname)?.[1] ?? ''
         if (!isNsid(method) || methodPolicy(method) !== 'ok') throw new Failure('Method blocked. Deletes are disabled; repository, space and group methods have dedicated tools.')
         const { did, ctx } = await who()
         const scopes = [...(target.scopes ?? []), ...(target.proxy ? [rpcScope(method, target.proxy)] : [])]
         const signal = target.signal && init.signal ? AbortSignal.any([target.signal, init.signal]) : target.signal ?? init.signal ?? undefined
         return withSession(ctx, { as: did, interactive, signal, scopes }, s => s.handle(pathname, init))
-      }
+      })
       return new Client({ handler, proxy: (target.proxy ?? null) as AtprotoAudience | null })
     },
     /** Signs in. Without a handle, the browser offers the remembered accounts and takes a handle or DID. */
-    login: (id?: string, scopes?: string[], signal?: AbortSignal) => login(base, id, scopes, signal),
+    login: (id?: string, scopes?: string[], signal?: AbortSignal) => serial(() => login(base, id, scopes, signal)),
     /** Revokes the pinned account's sessions, or with `group` only its session as that group. */
-    logout: async (forget = false, group?: string) => logout(base, (await who()).did, forget, group),
-    accounts: () => accounts(base),
-    use: (id: string) => use(base, id),
-    permissions: async () => permissions(base, (await who()).did),
+    logout: (forget = false, group?: string) => serial(async () => logout(base, (await who()).did, forget, group)),
+    accounts: () => serial(() => accounts(base)),
+    use: (id: string) => serial(() => use(base, id)),
+    permissions: () => serial(async () => permissions(base, (await who()).did)),
   }
 }
 export type Atmo = ReturnType<typeof createAtmo>

@@ -67,8 +67,10 @@ A space is `at:space/{authority DID}/{type NSID}/{key}`. Each writer keeps their
 
 ## Reading errors
 
-- `Invalid arguments (field)`: fix the input against the tool schema.
+- `Invalid arguments: field: reason`: fix the named field against the tool schema.
 - `XRPC failed: HTTP 403 …` or `Request reauthorize`: a permission is missing or was withheld. For a group, the user's roles may not allow it.
 - `Request refused: <reason>`: the server said no. Asking again changes nothing.
 - `Another atmo operation is in progress`: another process holds the lock. Wait and try once.
-- `Run atmo login …` or `Unknown account`: ask the user to sign in.
+- `Run atmo login …` or `Session expired or revoked`: ask the user to sign in again.
+- `Sign-in failed: invalid_client` or `unauthorized_client`: the server refused the client. Check server compatibility rather than retrying the session.
+- `Cannot open a browser`: ask the user to run `atmo login --for TOOL JSON` in a terminal. Never request or log the one-time URL.

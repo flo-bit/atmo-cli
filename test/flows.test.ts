@@ -192,7 +192,7 @@ test('the account picker: remembered accounts with verified pictures, local filt
     csp: expect.stringMatching(/^default-src 'none'; img-src 'self'; style-src 'nonce-.+'; script-src 'nonce-.+'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'$/),
     cache: 'no-store', embedded: true, remote: false, secrets: false, search: 404, network: 0,
     picture: [200, 'image/png', true], notPicture: 404,
-    noKey: [404, 404, 404], rebind: 404, forged: 404, unknown: { error: 'Account not found.' },
+    noKey: [404, 404, 404], rebind: 404, forged: 404, unknown: { error: 'Could not resolve handle or DID.' },
     superseded: false, finished: true, again: false, late: expect.anything(),
   })
   // The choice that finished is the default. The superseded one changed nothing afterwards.
@@ -494,7 +494,7 @@ test('nothing secret is returned, logged or put in an error', async () => {
   expect(text).not.toContain(stored.tokenSet.refresh_token!)
   expect(text).not.toContain('secret server detail')
   expect(out.at(-2)).toBe('XRPC failed: HTTP 501 MethodNotImplemented.')
-  expect(out.at(-1)).toBe('Request failed. Check JSON, browser and keychain, or log in again.')
+  expect(out.at(-1)).toBe('Request failed. Check your connection and unlock the OS keychain, or log in again.')
   // The index of accounts holds no credential.
   expect(w.items.get('accounts')).not.toMatch(/token|dpop/i)
 })

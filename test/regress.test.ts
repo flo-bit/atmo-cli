@@ -35,7 +35,7 @@ test('createMany: a malformed space or group target is an error, never a public 
     await expect(execute(w.ctx, 'space_create_record', { collection: post, record: secret[0], ...args })).rejects.toThrow('Invalid arguments')
   }
   await expect(execute(w.ctx, 'create_record', { collection: post, record: secret[0], asGroup: '' })).rejects.toThrow('Invalid arguments')
-  await expect(execute(w.ctx, 'create_record', { collection: post, record: secret[0], group })).rejects.toThrow('Invalid arguments (input)')
+  await expect(execute(w.ctx, 'create_record', { collection: post, record: secret[0], group })).rejects.toThrow('Invalid arguments: input: unexpected field')
   expect(JSON.stringify([...w.records])).not.toContain('private')
 })
 

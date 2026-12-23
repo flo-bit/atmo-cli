@@ -9,7 +9,7 @@
   "scripts": {
     "check": "tsc -p .",
     "test": "bun test",
-    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig ./atmo.ts --outfile dist/atmo",
+    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig ./atmo.ts --outfile dist/atmo && sh packaging/sign.sh",
     "bundle": "bun build ./atmo.ts ./sdk.ts --target bun --outdir dist",
     "smoke": "bun test/smoke.ts"
   },
@@ -32,7 +32,7 @@
     "@types/bun": "^1.5.0",
     "typescript": "^7.1.2"
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "exports": {
     ".": "./sdk.ts"
   }

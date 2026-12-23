@@ -9,10 +9,16 @@ import { blobCid, pictureType, recordCid } from '@atmo-dev/groups/space'
 import { z } from 'zod'
 import { Failure, actor, bytes, cid, def, maxBytes, nsid, path, record, result, rkey, type Account, type Actors, type Ctx } from './core'
 
+function lookupFailure(e: unknown, signal: AbortSignal, message = 'Could not resolve handle or DID.'): never {
+  signal.throwIfAborted()
+  if (e instanceof Failure || e instanceof Error && ['AbortError', 'TimeoutError'].includes(e.name)) throw e
+  throw new Failure(message)
+}
+
 /** A verified account: a handle must point back at its DID, and the server must be a public HTTPS host. */
 export async function resolve(actors: Actors, id: string, signal: AbortSignal) {
   if (!isActorIdentifier(id)) throw new Failure('Invalid handle or DID.')
-  const found = await actors.resolve(id, { signal })
+  const found = await actors.resolve(id, { signal }).catch(e => lookupFailure(e, signal))
   if (!isDid(id) && found.handle.toLowerCase() !== id.toLowerCase()) throw new Failure('Unverified handle.')
   const pds = new URL(found.pds)
   // A DID document can name any host. Refuse private, loopback and non-HTTPS targets.
@@ -27,11 +33,11 @@ export async function publicRead(call: PublicCall, signal: AbortSignal, actors: 
   const p = url.searchParams
   if (call.localLookup) {
     const handle = p.get('handle'), did = p.get('did'), id = p.get('identifier')
-    if (url.pathname.endsWith('.resolveHandle') && isHandle(handle)) return { did: await actors.handleResolver.resolve(handle, { signal }) }
-    if (url.pathname.endsWith('.resolveDid') && isDid(did)) return { didDoc: await actors.didDocumentResolver.resolve(did, { signal }) }
+    if (url.pathname.endsWith('.resolveHandle') && isHandle(handle)) return { did: await actors.handleResolver.resolve(handle, { signal }).catch(e => lookupFailure(e, signal)) }
+    if (url.pathname.endsWith('.resolveDid') && isDid(did)) return { didDoc: await actors.didDocumentResolver.resolve(did, { signal }).catch(e => lookupFailure(e, signal)) }
     if (url.pathname.endsWith('.resolveIdentity') && isActorIdentifier(id)) {
       const { did, handle } = await resolve(actors, id, signal)
-      return { did, handle, didDoc: await actors.didDocumentResolver.resolve(did, { signal }) }
+      return { did, handle, didDoc: await actors.didDocumentResolver.resolve(did, { signal }).catch(e => lookupFailure(e, signal)) }
     }
     throw new Failure('Invalid identity parameters.')
   }
@@ -85,6 +91,9 @@ export async function verified(data: Uint8Array, expected: string) {
   return { cid: expected, size: data.length, bytes: data }
 }
 
+const getLexicon = (ctx: Pick<Ctx, 'lexicons'>, id: Nsid, signal: AbortSignal) =>
+  ctx.lexicons.resolve(id, signal).catch(e => lookupFailure(e, signal, 'Could not resolve lexicon. Check the NSID and its published schema.'))
+
 /** A lexicon and every lexicon it references, from the namespace authority's own repository. */
 export async function lexicons(ctx: Pick<Ctx, 'lexicons'>, root: Nsid, signal: AbortSignal) {
   const docs: Record<string, LexiconDoc> = {}
@@ -92,7 +101,7 @@ export async function lexicons(ctx: Pick<Ctx, 'lexicons'>, root: Nsid, signal: A
   for (let id; (id = queue.shift());) {
     if (docs[id]) continue
     if (Object.keys(docs).length >= 40) throw new Failure('Lexicon references too many documents.')
-    const doc = docs[id] = await ctx.lexicons.resolve(id, signal)
+    const doc = docs[id] = await getLexicon(ctx, id, signal)
     for (const ref of findExternalReferences(doc)) queue.push(parseLexiconRef(ref, id).nsid)
   }
   return docs
@@ -153,7 +162,7 @@ export const helperTools = {
     kind: 'read', schema: z.strictObject({ actor }),
     plan: (a, { ctx }) => anonymous(async signal => {
       const found = await resolve(ctx.actors, a.actor, signal)
-      return { ...found, didDoc: await ctx.actors.didDocumentResolver.resolve(found.did as Did<'plc' | 'web'>, { signal }) }
+      return { ...found, didDoc: await ctx.actors.didDocumentResolver.resolve(found.did as Did<'plc' | 'web'>, { signal }).catch(e => lookupFailure(e, signal)) }
     }),
   }),
   get_blob: def({
@@ -164,7 +173,7 @@ export const helperTools = {
   get_lexicon: def({
     description: 'Fetch the published lexicon for an NSID from its namespace authority (DNS, then the signed record).',
     kind: 'read', schema: z.strictObject({ nsid }),
-    plan: (a, { ctx }) => anonymous(signal => ctx.lexicons.resolve(a.nsid, signal)),
+    plan: (a, { ctx }) => anonymous(signal => getLexicon(ctx, a.nsid, signal)),
   }),
   validate: def({
     description: 'Validate a record (with optional rkey), or XRPC params, input or output, against the published lexicon. Supply exactly one of record, params, input, output.',

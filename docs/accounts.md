@@ -19,7 +19,8 @@ atmo --as alice.example permissions
 atmo logout [--forget] [--group riders.groups.example]
 ```
 
-- The rename preserves the original keychain service, account index and lock file. No migration is needed.
+- The rename preserves the original keychain service, account index and lock file. macOS may ask to allow access to each item when switching from Bun to the standalone binary or after an upgrade. Verify the executable before approving.
+- If the browser launcher is missing, the CLI shows a one-time URL only on a terminal. Keep it private. For MCP or redirected stderr, approve the required scopes first with `atmo login --for TOOL JSON` in a terminal.
 - Each account has its own keychain item (`atp-cli` / `session:<did>`). A session as a group, approved by one member, has its own too. A non-secret index (`accounts`) remembers handles, names, picture references and the default.
 - `--as HANDLE|DID` (or `ATMO_AS`, falling back to legacy `ATP_AS`) chooses the account for one command. Without it, the default from `atmo use` applies. A handle is resolved and verified once per command, never matched against a remembered name. Scripts and the MCP server pin a verified DID instead, see [MCP and SDK](mcp-sdk.md).
 - `--scope` and `--for TOOL JSON` request several narrow permissions in one consent, so the first operations run without a second approval. `atmo scopes TOOL JSON` prints what a call needs.

@@ -22,7 +22,16 @@ class Atmo < Formula
       url "https://github.com/flo-bit/atmo-cli/releases/download/v#{version}/atmo-linux-x64.tar.gz"
       sha256 "@linux-x64@"
     end
-    depends_on "libsecret"
+  end
+
+  def caveats
+    return unless OS.linux?
+
+    <<~EOS
+      Sign-in needs the distribution's libsecret (Ubuntu/Debian: libsecret-1-0,
+      Fedora: libsecret) and an unlocked Secret Service on the session bus.
+      A Homebrew-only libsecret may not be visible to the system loader.
+    EOS
   end
 
   def install

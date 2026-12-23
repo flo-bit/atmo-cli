@@ -4,7 +4,7 @@
 // suggestions, which names the provider that will see what is typed.
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { isDid, isHandle } from '@atcute/lexicons/syntax'
-import { Failure, type Account, type Ctx } from './core'
+import { describe, type Account, type Ctx } from './core'
 
 export interface Pending<T> { url: URL; stateId: string; finish(params: URLSearchParams): Promise<T> }
 export interface Flow<T> {
@@ -143,7 +143,7 @@ export async function browser<T>(ctx: Pick<Ctx, 'open'>, signal: AbortSignal, fl
           pending = begun
           return json({ url: pending.url.href })
         } catch (e) {
-          return json({ error: e instanceof Failure ? e.message : 'Account not found.' }, 400)
+          return json({ error: describe(e) }, 400)
         }
       })
     }

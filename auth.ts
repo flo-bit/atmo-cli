@@ -41,7 +41,24 @@ export interface Index { active?: Did; accounts: Account[]; groups: Record<strin
 export function lock(path = `${homedir()}/.atp-cli.lock.sqlite`) {
   const db = new Database(path)
   try { db.run('BEGIN EXCLUSIVE'); return db }
-  catch { db.close(); throw new Failure('Another atmo operation is in progress.') }
+  catch (e) {
+    db.close()
+    if (e instanceof Error && 'code' in e && e.code === 'SQLITE_BUSY') throw new Busy('Another atmo operation is in progress.')
+    throw e
+  }
+}
+class Busy extends Failure {}
+
+async function acquire(path?: string) {
+  const until = performance.now() + 2000
+  for (;;) {
+    current.getStore()?.throwIfAborted()
+    try { return lock(path) }
+    catch (e) {
+      if (!(e instanceof Busy) || performance.now() >= until) throw e
+      await Bun.sleep(50)
+    }
+  }
 }
 
 /**
@@ -124,7 +141,7 @@ export function egress(get: typeof fetch, lookup?: Lookup, manual = true): typeo
 }
 
 /** The real environment: OS keychain, system browser, network. */
-export function context(options: Partial<Ctx> = {}): Ctx {
+export function context(options: Partial<Ctx> & { terminal?: boolean } = {}): Ctx {
   // A caller's own fetch (tests) is still held to public HTTPS names, without DNS.
   const lookup: Lookup | undefined = options.fetch ? undefined : host => dnsLookup(host, { all: true })
   const get = egress(options.fetch ?? fetch, lookup)
@@ -183,9 +200,13 @@ export function context(options: Partial<Ctx> = {}): Ctx {
     },
     async open(url, signal) {
       const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
-      const failed = await Bun.spawn([opener, url], { stdout: 'ignore', stderr: 'ignore', signal }).exited.catch(() => 1)
-      // The URL holds a one-time key or request, valid for this sign-in only.
-      if (failed) console.error(`Cannot open a browser. Open this URL yourself:\n${url}`)
+      try {
+        if (await Bun.spawn([opener, url], { stdout: 'ignore', stderr: 'ignore', signal }).exited === 0) return
+      } catch { /* Missing opener, including synchronous ENOENT. */ }
+      signal.throwIfAborted()
+      // Never send the one-time key to MCP, SDK callers or redirected stderr.
+      if (!options.terminal) throw new Failure('Cannot open a browser. Run atmo login in a terminal and approve the required permissions.')
+      process.stderr.write(`Cannot open a browser. Open this URL yourself:\n${url}\n`)
     },
     ...options,
     ...(options.fetch && { fetch: get }),
@@ -205,7 +226,7 @@ function unit(ctx: Ctx) {
     item,
     async index() {
       if (index) return index
-      db ??= lock(ctx.lockPath)
+      db ??= await acquire(ctx.lockPath)
       const raw = await item(INDEX)
       index = raw ? JSON.parse(raw) as Index : { accounts: [], groups: {} }
       // A session from the single-account version moves to a DID-keyed item, once. The old item

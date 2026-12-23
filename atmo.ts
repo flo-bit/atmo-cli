@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { createReadStream } from 'node:fs'
 import { accounts, context, execute, identity, login, logout, needs, permissions, use, type Options } from './auth'
 import { Failure, describe, type Ctx } from './core'
 import { registry, tools } from './tools'
@@ -10,7 +11,9 @@ const usage = `Usage: atmo [--as HANDLE|DID] [--destructive] COMMAND
   accounts | use HANDLE|DID | permissions | logout [--forget] [--group GROUP]
   tools [TOOL] | scopes TOOL [JSON] | call TOOL [JSON] [--out FILE]
   create COLLECTION JSON | query NSID [JSON] [--proxy DID#service] | procedure NSID [JSON] [--proxy DID#service]
-  mcp`
+  upload FILE [--mime TYPE]
+  mcp
+JSON: inline, @FILE or - for stdin (8 MiB max).`
 const message = (e: unknown) => describe(e)
 
 /** Results with raw bytes become base64 `data` for JSON output. */
@@ -54,12 +57,34 @@ export async function serve(options: { run: Run; destructive?: boolean }) {
   await server.connect(new StdioServerTransport())
 }
 
+async function readInput(file: string | undefined, mib: number) {
+  const chunks: Buffer[] = []
+  let length = 0
+  try {
+    for await (const chunk of file === undefined ? process.stdin : createReadStream(file)) {
+      if ((length += chunk.length) > mib * 1024 ** 2) throw new Failure(`Input exceeds ${mib} MiB.`)
+      chunks.push(chunk)
+    }
+  } catch (e) {
+    if (e instanceof Failure) throw e
+    throw new Failure('Cannot read input. Check the file or stdin.')
+  }
+  return Buffer.concat(chunks, length)
+}
+
+async function jsonInput(raw = '{}') {
+  const data = raw === '-' || raw.startsWith('@') ? await readInput(raw === '-' ? undefined : raw.slice(1), 8) : raw
+  if (typeof data === 'string' && Buffer.byteLength(data) > 8 * 1024 ** 2) throw new Failure('Input exceeds 8 MiB.')
+  try { return JSON.parse(typeof data === 'string' ? data : new TextDecoder('utf-8', { fatal: true }).decode(data)) }
+  catch { throw new Failure('Invalid JSON argument. Use inline JSON, @FILE or - for stdin.') }
+}
+
 /** The original `create`, `query` and `procedure` commands as tool calls. */
-export function command([cmd, nsid, ...rest]: string[]) {
+export async function command([cmd, nsid, ...rest]: string[]) {
   const raw = rest[0] === '--proxy' ? undefined : rest.shift()
   const [flag, service] = rest
   if (!nsid || rest.length && (flag !== '--proxy' || rest.length !== 2)) throw new Failure(usage)
-  const data = JSON.parse(raw ?? '{}')
+  const data = await jsonInput(raw)
   if (cmd === 'query' && !rest.length) {
     if (nsid === 'com.atproto.repo.getRecord') return { tool: 'get_record', args: data }
     if (nsid === 'com.atproto.repo.listRecords') return { tool: 'list_records', args: data }
@@ -86,18 +111,18 @@ export function flags(args: string[], spec: Record<string, number>) {
 // Which flags each command takes. Any other flag is an error, never silently dropped.
 const allowed: Record<string, string[]> = {
   login: ['scope', 'for'], logout: ['forget', 'group'], call: ['out', 'destructive'], scopes: ['destructive'], mcp: ['destructive'],
-  create: [], query: ['proxy'], procedure: ['proxy'], accounts: [], use: [], permissions: [], tools: [],
+  upload: ['mime'], create: [], query: ['proxy'], procedure: ['proxy'], accounts: [], use: [], permissions: [], tools: [],
 }
 
 export async function main(argv: string[], makeContext = context) {
   if (argv.length === 1 && argv[0] === '--version') return console.log(version)
-  const f = flags(argv, { as: 1, destructive: 0, scope: 1, for: 2, out: 1, forget: 0, group: 1 })
+  const f = flags(argv, { as: 1, destructive: 0, scope: 1, for: 2, out: 1, mime: 1, forget: 0, group: 1 })
   const [cmd, ...args] = argv
   if (!cmd || !Object.hasOwn(allowed, cmd)) throw new Failure(usage)
   const stray = [...Object.keys(f).filter(k => k !== 'as' && !allowed[cmd]!.includes(k)), ...args.filter(a => a.startsWith('--') && a !== '--proxy')]
   if (stray.length) throw new Failure(`${cmd} does not take --${stray[0]!.replace(/^--/, '')}. To act as a group, pass "asGroup" in the tool's JSON.`)
   const as = f.as?.[0]?.[0] ?? process.env.ATMO_AS ?? process.env.ATP_AS
-  const ctx: Ctx = makeContext({ destructive: !!f.destructive })
+  const ctx: Ctx = makeContext({ destructive: !!f.destructive, terminal: cmd !== 'mcp' && process.stderr.isTTY === true })
   const base: Options = { as, direct: true, interactive: true }
   const print = (value: unknown) => console.log(JSON.stringify(value))
   const run = async (tool: string, input: unknown) => {
@@ -113,7 +138,10 @@ export async function main(argv: string[], makeContext = context) {
   const tool = (name: string) => { if (!Object.hasOwn(registry, name)) throw new Failure('Unknown tool. Run atmo tools.'); return name }
   if (cmd === 'login' && args.length <= 1) {
     const extra = (f.scope ?? []).map(([s]) => s!)
-    const wanted = (f.for ?? []).map(([name, json]) => [tool(name!), JSON.parse(json!)] as const)
+    const wanted: [string, unknown][] = []
+    const requests = f.for ?? []
+    if (requests.filter(([, json]) => json === '-').length > 1) throw new Failure('Use stdin only once.')
+    for (const [name, json] of requests) wanted.push([tool(name!), await jsonInput(json)])
     // `--for TOOL JSON` asks up front for what a later call needs, worked out for the account that
     // signs in. Acting as a group is approved at the group's own host, on first use.
     return console.log(await login(ctx, args[0] ?? as, async did => {
@@ -132,8 +160,13 @@ export async function main(argv: string[], makeContext = context) {
   if (cmd === 'logout' && !args.length) return console.log(await logout(ctx, as, !!f.forget, f.group?.[0]?.[0]))
   if (cmd === 'tools' && !args.length) return console.log(tools(true).map(t => `${t.name}${t.annotations.destructiveHint ? ' (destructive)' : ''}\n  ${t.description}`).join('\n'))
   if (cmd === 'tools' && args.length === 1) return print(tools(true).find(t => t.name === tool(args[0]!)))
-  if (cmd === 'scopes' && args.length >= 1 && args.length <= 2) return print(await needs(ctx, tool(args[0]!), JSON.parse(args[1] ?? '{}'), await identity(ctx, as)))
-  if (cmd === 'call' && args.length >= 1 && args.length <= 2) return run(tool(args[0]!), JSON.parse(args[1] ?? '{}'))
+  if (cmd === 'scopes' && args.length >= 1 && args.length <= 2) return print(await needs(ctx, tool(args[0]!), await jsonInput(args[1]), await identity(ctx, as)))
+  if (cmd === 'call' && args.length >= 1 && args.length <= 2) return run(tool(args[0]!), await jsonInput(args[1]))
+  if (cmd === 'upload' && args.length === 1) {
+    const file = args[0]!
+    const mimeType = f.mime?.[0]?.[0] ?? (Bun.file(file).type.split(';')[0] || 'application/octet-stream')
+    return run('upload_blob', { mimeType, data: (await readInput(file === '-' ? undefined : file, 5)).toString('base64') })
+  }
   if (cmd === 'mcp' && !args.length) {
     // The identity is a signed-in account, verified now and fixed for the life of the server:
     // nothing a client sends, and no later `atmo use`, can change it.
@@ -142,7 +175,7 @@ export async function main(argv: string[], makeContext = context) {
     return serve({ destructive: !!f.destructive, run: (name, input, signal) => execute(pinned, name, input, { as: did, signal }) })
   }
   if (!['create', 'query', 'procedure'].includes(cmd)) throw new Failure(usage)
-  const { tool: name, args: input } = command(argv)
+  const { tool: name, args: input } = await command(argv)
   await run(name, input)
 }
 

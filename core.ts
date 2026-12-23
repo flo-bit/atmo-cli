@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ActorResolver, DidDocumentResolver, HandleResolver } from '@atcute/identity-resolver'
 import type { LexiconDoc } from '@atcute/lexicon-doc'
 import { isActorIdentifier, isCid, isDid, isNsid, isRecordKey, type Did, type Nsid } from '@atcute/lexicons/syntax'
-import type { StoredSession } from '@atcute/oauth-node-client'
+import { isSessionInvalidError, OAuthCallbackError, OAuthResolverError, OAuthResponseError, type StoredSession } from '@atcute/oauth-node-client'
 import { isGroupsError, type Groups } from '@atmo-dev/groups'
 import { parseSpaceUri } from '@atmo-dev/groups/ids'
 import { z } from 'zod'
@@ -172,10 +172,20 @@ export const need = (session: Session | undefined) => {
 /** A message that is safe to show or log: never a server's own text, a token or a record. */
 export function describe(e: unknown) {
   if (e instanceof Failure) return e.message
+  if (e instanceof Error && ['AbortError', 'TimeoutError'].includes(e.name)) return 'Timed out or cancelled. Check the repository before retrying.'
+  // atcute also treats client refusals as terminal, even during the very first sign-in.
+  if (e instanceof OAuthResponseError && (e.error === 'invalid_client' || e.error === 'unauthorized_client')) return `Sign-in failed: ${e.error}.`
+  if (isSessionInvalidError(e)) return 'Session expired or revoked. Run atmo login HANDLE|DID again.'
+  if (e instanceof OAuthCallbackError || e instanceof OAuthResponseError) {
+    // Never echo arbitrary server text, even when it looks like an error code.
+    const known = ['access_denied', 'invalid_scope', 'invalid_request', 'unsupported_response_type', 'server_error', 'temporarily_unavailable', 'interaction_required', 'login_required', 'consent_required']
+    return known.includes(e.error) ? `Sign-in failed: ${e.error}.` : 'Sign-in failed. Check the account and requested permissions.'
+  }
+  if (e instanceof OAuthResolverError) return 'Cannot resolve the sign-in server for this account.'
   if (isGroupsError(e)) {
     const hint = e.kind === 'reauthorize' ? ' Permission missing or session ended. Log in again; for a group, its host may withhold what your roles do not allow (atmo logout --group GROUP asks again).'
       : e.kind === 'not-a-group-host' ? ' Not a group host.' : ''
     return `Request ${e.kind}${e.reason ? `: ${e.reason}` : ''}${e.status ? ` (HTTP ${e.status}${e.error ? ` ${e.error}` : ''})` : ''}.${hint}`
   }
-  return 'Request failed. Check JSON, browser and keychain, or log in again.'
+  return 'Request failed. Check your connection and unlock the OS keychain, or log in again.'
 }

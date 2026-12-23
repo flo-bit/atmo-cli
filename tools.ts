@@ -620,8 +620,14 @@ export async function prepare(name: string, args: unknown, env: Env) {
   if (d.kind === 'destructive' && !env.ctx.destructive) throw new Failure('Destructive tools are disabled. Enable them explicitly with --destructive.')
   const parsed = (env.direct && d.direct || d.schema).safeParse(args)
   if (!parsed.success) {
-    const where = parsed.error.issues.slice(0, 3).map(i => i.path.join('.') || 'input').join(', ')
-    throw new Failure(`Invalid arguments (${where}). Check the tool schema. Deletes are disabled.`)
+    const issues = parsed.error.issues.slice(0, 3).map(i => {
+      // Unknown keys and arbitrary parameter names are user data, not schema text.
+      const field = i.path[0] === 'params' ? 'params' : i.path.join('.') || 'input'
+      const reason = i.code === 'unrecognized_keys' ? 'unexpected field; check the tool schema' : i.message
+      const writeType = /^writes\.\d+\.\$type$/.test(field)
+      return `${field}: ${reason}${writeType ? '. Deletes are disabled.' : ''}`
+    })
+    throw new Failure(`Invalid arguments: ${issues.join('; ')}`)
   }
   return d.plan(parsed.data, env)
 }
