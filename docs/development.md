@@ -16,7 +16,7 @@ See [standalone builds and releases](release.md) for platform requirements and t
 
 - **Offline:** everything the tests above cover.
 - **Live, once, with an isolated test account:** browser sign-in through the picker by typing a handle, a grant of `atproto` only, then one consent for create on `xyz.statusphere.status`, three records created with the SDK and read back both through the session and as public reads with matching CIDs. Lexicon lookup and validation ran against the published Statusphere lexicon.
-- **Mock only:** handle suggestions in the picker (mock provider, the page script run against a stand-in DOM, not a browser engine).
+- **Mock provider only:** automatic handle suggestions in the picker. In a real browser at 1280×800, 320×480 and 568×270, adding and clearing six mock results left the heading, input, provider notice and first remembered button in place. The focused button kept focus as results arrived.
 - **Not verified live:** anything with a group host or Spaces, acting as a group, updates, blobs, the MCP server with a real client, whether real servers accept each of the other scope strings, other PDS implementations, Linux and Windows. Credential reads of other writers' records and blobs rely on `@atmo-dev/groups`, which verifies them itself; there is no fixture for them here.
 
 - **Linux loader only (2026-12-23):** in a disposable, offline Ubuntu 24.04 arm64 container, `ctypes.CDLL('libsecret-1.so.0')` succeeded with `libsecret-1-0` installed, failed after moving its libraries to `/home/linuxbrew/.linuxbrew/lib`, then succeeded with that directory explicitly on `LD_LIBRARY_PATH`. This simulates the prefix, not a Homebrew installation. No keyring or OAuth was used.

@@ -63,10 +63,7 @@ export interface Ctx {
   groups: Groups
   /** An OAuth client whose one session is stored under `id`. */
   connect(store: SessionStore, scope: string[], id: string): OAuth
-  /**
-   * Optional online handle suggestions for the picker, from a named third party. Used only after
-   * the person turns it on in the picker, which shows `provider` first. Public data, no credentials.
-   */
+  /** Automatic handle suggestions from the provider named in the picker. Public data, no credentials. */
   search?: { provider: string; find(q: string, signal: AbortSignal): Promise<Account[]> }
   /** Opens the system browser. */
   open(url: string, signal: AbortSignal): Promise<void>

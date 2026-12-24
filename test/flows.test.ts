@@ -165,7 +165,7 @@ test('the account picker: remembered accounts with verified pictures, local filt
     probes.embedded = html.includes('"handle":"alice.test"') && html.includes('Alice \\u003cb>') && !html.includes('<b>')
     probes.remote = /https?:\/\//.test(html)
     probes.secrets = /access_token|refresh_token|at-\d|rt-\d/.test(html)
-    // Filtering happens in the page: there is no search endpoint, and nothing typed is sent anywhere.
+    // This fixture has no search provider. Remembered accounts are filtered in the page.
     probes.search = (await api('/search?q=ali')).status
     probes.network = w.seen.length - from
     const pic = await fetch(new URL(`/avatar/${key}/${encodeURIComponent(alice)}`, u))

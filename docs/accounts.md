@@ -9,7 +9,7 @@ Every tool works out the exact permission it needs from its own arguments: one c
 ## Accounts
 
 ```sh
-atmo login                       # browser picker: remembered accounts, or type a handle or DID (optional online suggestions)
+atmo login                       # browser picker: remembered accounts, automatic handle search, or direct DID entry
 atmo login alice.example         # or a DID
 atmo login alice.example --scope 'repo:app.example.note?action=create' \
   --for space_create_record '{"space":"at:space/did:plc:…/app.example.notes/self","collection":"app.example.note","record":{}}'

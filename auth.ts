@@ -35,7 +35,7 @@ type Marked = StoredSession & { atp?: Mark }
 const stored = (raw: string) => JSON.parse(raw) as Marked
 
 /** Non-secret bookkeeping: remembered accounts, the default one, and what each group session was asked for. */
-export interface Index { active?: Did; accounts: Account[]; groups: Record<string, { asked: string[] }>; /** Online handle suggestions in the picker were turned on. */ search?: boolean }
+export interface Index { active?: Did; accounts: Account[]; groups: Record<string, { asked: string[] }> }
 
 // A crash releases SQLite's OS lock. No session data is written to the file.
 export function lock(path = `${homedir()}/.atp-cli.lock.sqlite`) {
@@ -229,6 +229,7 @@ function unit(ctx: Ctx) {
       db ??= await acquire(ctx.lockPath)
       const raw = await item(INDEX)
       index = raw ? JSON.parse(raw) as Index : { accounts: [], groups: {} }
+      if ('search' in index) delete index.search // Drop the retired picker preference on the next save.
       // A session from the single-account version moves to a DID-keyed item, once. The old item
       // never stays behind: left there, it would come back as a login after a later logout.
       const legacy = await item(LEGACY)
@@ -513,12 +514,7 @@ export async function login(ctx: Ctx, id?: string, scopes: string[] | ((did: Did
       return { ...pending, finish: async (params: URLSearchParams) => finish(await pending.finish(params)) }
     }
     const picture = (a: Account, s: AbortSignal) => pictureOf(ctx, a.did, a.avatar!, s)
-    // Suggestions for accounts not yet remembered: off until turned on in the picker, and the choice is kept.
-    const search = ctx.search && {
-      provider: ctx.search.provider, on: index.search === true, find: ctx.search.find,
-      async enable(on: boolean) { index.search = on; await u.save() },
-    }
-    return await browser(ctx, signal, id ? { actor: id, begin: start } : { accounts: index.accounts, begin: start, picture, search })
+    return await browser(ctx, signal, id ? { actor: id, begin: start } : { accounts: index.accounts, begin: start, picture, search: ctx.search })
   })
 }
 
