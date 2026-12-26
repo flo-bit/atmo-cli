@@ -63,9 +63,10 @@ export async function verifyGroup(ctx: Pick<Ctx, 'groups'>, name: string): Promi
 }
 
 /** An account's public name and picture, from its own repository on its own server. Best effort. */
-export async function profile(ctx: Pick<Ctx, 'actors' | 'fetch'>, did: Did, signal: AbortSignal): Promise<Pick<Account, 'displayName' | 'avatar'>> {
+export async function profile(ctx: Pick<Ctx, 'fetch'>, account: { did: string; pds: string }, signal: AbortSignal): Promise<Pick<Account, 'displayName' | 'avatar'>> {
   try {
-    const { value } = await publicRead({ name: 'get_record', publicRepo: did, localLookup: false, url: path('com.atproto.repo.getRecord', { collection: 'app.bsky.actor.profile', rkey: 'self' }) }, signal, ctx.actors, ctx.fetch)
+    const url = new URL(path('com.atproto.repo.getRecord', { repo: account.did, collection: 'app.bsky.actor.profile', rkey: 'self' }), account.pds)
+    const { value } = await result(await ctx.fetch(url, { signal, redirect: 'error', credentials: 'omit' }))
     const avatar = value?.avatar?.ref?.$link
     return { displayName: typeof value?.displayName === 'string' ? value.displayName.slice(0, 640) : undefined, avatar: typeof avatar === 'string' && /^[a-z0-9]{20,100}$/.test(avatar) ? avatar : undefined }
   } catch { return {} }

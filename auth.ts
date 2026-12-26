@@ -4,7 +4,7 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { homedir } from 'node:os'
 import {
-  CompositeDidDocumentResolver, CompositeHandleResolver, LocalActorResolver,
+  CompositeDidDocumentResolver, CompositeHandleResolver, LocalActorResolver, FailedHandleResolutionError, HandleResolutionError,
   PlcDidDocumentResolver, WebDidDocumentResolver, WellKnownHandleResolver,
 } from '@atcute/identity-resolver'
 import { NodeDnsHandleResolver } from '@atcute/identity-resolver-node'
@@ -484,8 +484,26 @@ export async function login(ctx: Ctx, id?: string, scopes: string[] | ((did: Did
   using u = unit(ctx)
   const index = await u.index()
   return await current.run(signal, async () => {
+    // LocalActorResolver collapses transient handle failures and confirmed mismatches into
+    // handle.invalid. Keep a cached label only if the DID still claims it and the lookup failed.
+    const identify = async (actor: string, s: AbortSignal) => {
+      const cached = index.accounts.find(a => a.did === actor)?.handle
+      let fallback: string | undefined
+      const actors = cached && ctx.actors instanceof LocalActorResolver ? new LocalActorResolver({
+        didDocumentResolver: ctx.actors.didDocumentResolver,
+        handleResolver: { async resolve(handle, options) {
+          try { return await ctx.actors.handleResolver.resolve(handle, options) }
+          catch (e) {
+            if (handle === cached && (!(e instanceof HandleResolutionError) || e instanceof FailedHandleResolutionError)) fallback = cached
+            throw e
+          }
+        } },
+      }) : ctx.actors
+      const found = await resolve(actors, actor, s)
+      return { found, label: found.handle ?? fallback }
+    }
     const start = async (actor: string, redirectUri: string, s: AbortSignal) => {
-      const found = await resolve(ctx.actors, actor.replace(/^@/, ''), s)
+      const { found, label } = await identify(actor.replace(/^@/, ''), s)
       const did = found.did as Did
       if (ctx.pinned && !ctx.pinned.includes(did)) throw new Failure('This process is pinned to another account.')
       const name = personKey(did)
@@ -499,8 +517,9 @@ export async function login(ctx: Ctx, id?: string, scopes: string[] | ((did: Did
       const { oauth, restore } = personSession(ctx, u, did, raw, grants)
       const finish = async (session: Raw) => {
         if (session.did !== did) throw new Failure('Account mismatch.')
-        const shown = await profile(ctx, did, AbortSignal.timeout(5000))
-        index.accounts = [...index.accounts.filter(a => a.did !== did), { did, handle: found.handle, ...shown }]
+        const shown = await profile(ctx, found, AbortSignal.timeout(5000))
+        const cached = index.accounts.find(a => a.did === did)
+        index.accounts = [...index.accounts.filter(a => a.did !== did), { ...cached, did, handle: label, ...shown }]
         index.active = did
         await u.save()
         return did
@@ -513,8 +532,14 @@ export async function login(ctx: Ctx, id?: string, scopes: string[] | ((did: Did
       const pending = await begin(oauth, did)(actor, redirectUri, s)
       return { ...pending, finish: async (params: URLSearchParams) => finish(await pending.finish(params)) }
     }
+    // Legacy sessions may have only a DID. Refresh the picker, not the index or any session.
+    const refresh = async (a: Account, s: AbortSignal) => {
+      const { found, label } = await identify(a.did, s)
+      if (found.did !== a.did) throw new Failure('Account mismatch.')
+      return { ...a, handle: label, ...await profile(ctx, found, s) }
+    }
     const picture = (a: Account, s: AbortSignal) => pictureOf(ctx, a.did, a.avatar!, s)
-    return await browser(ctx, signal, id ? { actor: id, begin: start } : { accounts: index.accounts, begin: start, picture, search: ctx.search })
+    return await browser(ctx, signal, id ? { actor: id, begin: start } : { accounts: index.accounts, begin: start, picture, refresh, search: ctx.search })
   })
 }
 
